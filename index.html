@@ -129,12 +129,12 @@
         // --- SUPABASE INITIALIZATION ---
         const SUPABASE_URL = 'https://xdwypktkqiqwjmoetgzh.supabase.co';
         const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhkd3lwa3RrcWlxd2ptb2V0Z3poIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyOTE5OTgsImV4cCI6MjA4ODg2Nzk5OH0.kvAoMzci1b7YNQpUUq1G9PW3V71kqDKCwp5dF3TUNuM';
-        let supabase = null;
+        let supabaseClient = null;
 
         // Initialize Supabase when SDK is ready
         function initSupabase() {
-            if (window.supabase && !supabase) {
-                supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+            if (window.supabase && !supabaseClient) {
+                supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
             }
         }
 
@@ -319,53 +319,79 @@
         // --- RENDER FUNCTIONS ---
 
         function render() {
+            console.log('[RENDER] Starting render, currentUser:', currentUser?.email || 'none');
             const root = document.getElementById('app-root');
+            if (!root) {
+                console.error('[RENDER] ERROR: app-root element not found!');
+                return;
+            }
             root.innerHTML = '';
 
-            if (!currentUser) {
-                root.innerHTML = renderAuthPage();
-            } else if (currentState.view === 'landing') {
-                root.innerHTML = renderLanding();
-            } else if (currentState.view === 'patient') {
-                root.innerHTML = renderPatientPortal();
-            } else if (currentState.view === 'hospital') {
-                root.innerHTML = renderHospitalPortal();
-            } else if (currentState.view === 'doctor') {
-                root.innerHTML = renderDoctorPortal();
-            }
+            try {
+                if (!currentUser) {
+                    console.log('[RENDER] No user, showing auth page');
+                    root.innerHTML = renderAuthPage();
+                } else if (currentState.view === 'landing') {
+                    console.log('[RENDER] Showing landing page');
+                    root.innerHTML = renderLanding();
+                } else if (currentState.view === 'patient') {
+                    console.log('[RENDER] Showing patient portal');
+                    root.innerHTML = renderPatientPortal();
+                } else if (currentState.view === 'hospital') {
+                    console.log('[RENDER] Showing hospital portal');
+                    root.innerHTML = renderHospitalPortal();
+                } else if (currentState.view === 'doctor') {
+                    console.log('[RENDER] Showing doctor portal');
+                    root.innerHTML = renderDoctorPortal();
+                }
 
-            lucide.createIcons();
-            attachEventListeners();
+                if (window.lucide) {
+                    lucide.createIcons();
+                } else {
+                    console.warn('[RENDER] Lucide library not loaded yet');
+                }
+                attachEventListeners();
+                console.log('[RENDER] Render complete');
+            } catch (error) {
+                console.error('[RENDER] Fatal error:', error);
+                root.innerHTML = '<div class="p-4 text-red-600"><h2>Error Loading Page</h2><p>' + error.message + '</p></div>';
+            }
         }
 
         // Initialize auth state on page load
         async function initAuth() {
+            console.log('[INIT] Starting initialization...');
+            
             // Initialize Supabase if not already done
-            if (!supabase && window.supabase) {
+            if (!supabaseClient && window.supabase) {
+                console.log('[INIT] Creating Supabase client');
                 initSupabase();
             }
             
             // Wait for Supabase to be ready
             let retries = 0;
-            while (!supabase && retries < 10) {
+            while (!supabaseClient && retries < 10) {
                 await new Promise(resolve => setTimeout(resolve, 100));
                 if (window.supabase) {
+                    console.log('[INIT] Retrying Supabase init (attempt ' + (retries + 1) + ')');
                     initSupabase();
                 }
                 retries++;
             }
             
             // If Supabase failed to load, just render without auth
-            if (!supabase) {
+            if (!supabaseClient) {
+                console.log('[INIT] Supabase SDK not available, rendering without auth');
                 render();
                 return;
             }
 
             try {
-                const { data: { user } } = await supabase.auth.getUser();
+                const { data: { user } } = await supabaseClient.auth.getUser();
                 if (user) {
+                    console.log('[INIT] User found:', user.email);
                     currentUser = user;
-                    const { data: profile } = await supabase
+                    const { data: profile } = await supabaseClient
                         .from('profiles')
                         .select('role')
                         .eq('id', user.id)
@@ -373,11 +399,15 @@
                     if (profile) {
                         userRole = profile.role;
                         currentState.view = 'landing';
+                        console.log('[INIT] User role:', userRole);
                     }
+                } else {
+                    console.log('[INIT] No existing session');
                 }
             } catch (error) {
-                console.log('Auth init error (may be expected if not set up yet):', error.message);
+                console.log('[INIT] Auth init error (may be expected if not set up yet):', error.message);
             }
+            console.log('[INIT] Calling render...');
             render();
         }
 
@@ -385,7 +415,7 @@
         async function handleLogin(email, password, role) {
             try {
                 // Ensure Supabase is ready
-                if (!supabase) {
+                if (!supabaseClient) {
                     if (!window.supabase) {
                         showNotification('Supabase SDK not loaded yet. Please wait and try again.', 'error');
                         return;
@@ -394,14 +424,14 @@
                 }
 
                 showNotification('Logging in...', 'info');
-                const { data, error } = await supabase.auth.signInWithPassword({
+                const { data, error } = await supabaseClient.auth.signInWithPassword({
                     email,
                     password
                 });
                 if (error) throw error;
                 
                 currentUser = data.user;
-                const { data: profile } = await supabase
+                const { data: profile } = await supabaseClient
                     .from('profiles')
                     .select('role')
                     .eq('id', data.user.id)
@@ -422,7 +452,7 @@
         async function handleSignup(email, password, fullName, role) {
             try {
                 // Ensure Supabase is ready
-                if (!supabase) {
+                if (!supabaseClient) {
                     if (!window.supabase) {
                         showNotification('Supabase SDK not loaded yet. Please wait and try again.', 'error');
                         return;
@@ -431,14 +461,14 @@
                 }
 
                 showNotification('Creating account...', 'info');
-                const { data, error } = await supabase.auth.signUp({
+                const { data, error } = await supabaseClient.auth.signUp({
                     email,
                     password
                 });
                 if (error) throw error;
                 
                 // Create profile
-                const { error: profileError } = await supabase
+                const { error: profileError } = await supabaseClient
                     .from('profiles')
                     .insert({
                         id: data.user.id,
@@ -462,8 +492,8 @@
         async function logout() {
             try {
                 // Try to logout from Supabase if available
-                if (supabase) {
-                    await supabase.auth.signOut();
+                if (supabaseClient) {
+                    await supabaseClient.auth.signOut();
                 }
                 currentUser = null;
                 userRole = null;
@@ -2213,8 +2243,8 @@
         // ===== SUPABASE FUNCTIONS FOR FILE UPLOAD AND DATABASE =====
         async function uploadFileToSupabase(file, patientId) {
             try {
-                if (!file || !currentUser || !supabase) {
-                    console.warn('Upload prerequisites not met:', { file: !!file, currentUser: !!currentUser, supabase: !!supabase });
+                if (!file || !currentUser || !supabaseClient) {
+                    console.warn('Upload prerequisites not met:', { file: !!file, currentUser: !!currentUser, supabase: !!supabaseClient });
                     return null;
                 }
 
@@ -2222,7 +2252,7 @@
                 const fileName = `${patientId}_${Date.now()}.${fileExt}`;
                 const filePath = `medical-reports/${patientId}/${fileName}`;
 
-                const { data, error } = await supabase.storage
+                const { data, error } = await supabaseClient.storage
                     .from('medical-files')
                     .upload(filePath, file);
 
@@ -2231,7 +2261,7 @@
                     return null;
                 }
 
-                const { data: { publicUrl } } = supabase.storage
+                const { data: { publicUrl } } = supabaseClient.storage
                     .from('medical-files')
                     .getPublicUrl(filePath);
 
@@ -2244,12 +2274,12 @@
 
         async function saveMedicalReportToDatabase(patientId, reportData) {
             try {
-                if (!supabase || !currentUser) {
+                if (!supabaseClient || !currentUser) {
                     console.warn('Database prerequisites not met');
                     return false;
                 }
                 
-                const { error } = await supabase
+                const { error } = await supabaseClient
                     .from('medical_reports')
                     .insert({
                         ...reportData,
@@ -2271,12 +2301,12 @@
 
         async function loadPatientDataFromDatabase(patientId) {
             try {
-                if (!supabase) {
+                if (!supabaseClient) {
                     console.warn('Supabase not initialized');
                     return [];
                 }
                 
-                const { data, error } = await supabase
+                const { data, error } = await supabaseClient
                     .from('medical_reports')
                     .select('*')
                     .eq('patient_id', patientId);
@@ -2294,12 +2324,12 @@
 
         async function savePatientProfileToDatabase(patientData) {
             try {
-                if (!supabase || !currentUser) {
+                if (!supabaseClient || !currentUser) {
                     console.warn('Database prerequisites not met');
                     return false;
                 }
                 
-                const { error } = await supabase
+                const { error } = await supabaseClient
                     .from('patient_profiles')
                     .upsert({
                         id: patientData.id,
@@ -2328,12 +2358,12 @@
 
         async function saveAppointmentToDatabase(appointmentData) {
             try {
-                if (!supabase) {
+                if (!supabaseClient) {
                     console.warn('Supabase not initialized');
                     return false;
                 }
                 
-                const { error } = await supabase
+                const { error } = await supabaseClient
                     .from('appointments')
                     .insert({
                         patient_id: appointmentData.patientId,
@@ -2361,12 +2391,12 @@
 
         async function loadAppointmentsFromDatabase(patientId) {
             try {
-                if (!supabase) {
+                if (!supabaseClient) {
                     console.warn('Supabase not initialized');
                     return [];
                 }
                 
-                const { data, error } = await supabase
+                const { data, error } = await supabaseClient
                     .from('appointments')
                     .select('*')
                     .eq('patient_id', patientId)
@@ -2719,7 +2749,21 @@
         }
 
         // --- INITIALIZE ---
-        window.onload = initAuth;
+        console.log('[STARTUP] Script loaded, setting up initialization...');
+        
+        // Global error handler to catch any uncaught errors
+        window.addEventListener('error', (event) => {
+            console.error('[ERROR] Uncaught error:', event.error);
+        });
+        
+        window.addEventListener('unhandledrejection', (event) => {
+            console.error('[ERROR] Unhandled promise rejection:', event.reason);
+        });
+        
+        window.onload = function() {
+            console.log('[ONLOAD] Window onload fired, calling initAuth...');
+            initAuth();
+        };
 
     </script>
 </body>
