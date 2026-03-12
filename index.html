@@ -358,6 +358,38 @@
             }
         }
 
+        // --- UTILITIES ---
+        function showNotification(message, type = 'info') {
+            const toast = document.createElement('div');
+            
+            let bgClass = 'bg-blue-600';
+            if (type === 'success') bgClass = 'bg-emerald-600';
+            if (type === 'error') bgClass = 'bg-rose-600';
+            
+            toast.className = `fixed top-6 right-6 z-50 px-6 py-4 rounded-xl shadow-2xl text-white font-bold transform transition-all duration-500 translate-y-[-20px] opacity-0 flex items-center gap-3 ${bgClass}`;
+            toast.style.zIndex = '9999';
+            
+            const iconName = type === 'success' ? 'check-circle' : (type === 'error' ? 'alert-circle' : 'info');
+            
+            toast.innerHTML = `
+                <i data-lucide="${iconName}" class="w-5 h-5"></i>
+                <span>${message}</span>
+            `;
+            
+            document.body.appendChild(toast);
+            
+            if (window.lucide) lucide.createIcons({ root: toast });
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-[-20px]', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-[-20px]', 'opacity-0');
+                setTimeout(() => document.body.removeChild(toast), 500);
+            }, 3000);
+        }
+
         // Initialize auth state on page load
         async function initAuth() {
             console.log('[INIT] Starting initialization...');
@@ -391,15 +423,22 @@
                 if (user) {
                     console.log('[INIT] User found:', user.email);
                     currentUser = user;
-                    const { data: profile } = await supabaseClient
+                    const { data: profile, error } = await supabaseClient
                         .from('profiles')
                         .select('role')
                         .eq('id', user.id)
                         .single();
-                    if (profile) {
+                    
+                    if (!error && profile) {
                         userRole = profile.role;
                         currentState.view = 'landing';
                         console.log('[INIT] User role:', userRole);
+                    } else {
+                        // Profile missing (likely due to previous RLS error). Force logout.
+                        console.warn('[INIT] Profile missing for user. Logging out.');
+                        await supabaseClient.auth.signOut();
+                        currentUser = null;
+                        showNotification('Please sign up again to complete your profile.', 'error');
                     }
                 } else {
                     console.log('[INIT] No existing session');
